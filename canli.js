@@ -2,14 +2,14 @@
 (() => {
   if (new URLSearchParams(location.search).has("sina")) return;
   const SAYAC = "https://abacus.jasoncameron.dev/hit/urfa-damlarinda/";
-  const KONU = "urfa-damlarinda-7k3q9x/o/";
-  const SUNUCU = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+  const ADMIN = "2ccd9c38b41866744373d548dcbb2000f580029c9f0f816cb5f93543188edf23"; // açık anahtar: durumu yalnızca admin çözebilir
+  const SUNUCU = ["wss://nos.lol", "wss://relay.primal.net"];
   const say = k => fetch(SAYAC + k).catch(() => {});
   const gun = new Date().toLocaleDateString("sv", { timeZone: "Europe/Istanbul" });
   say("tik"); say("gun-" + gun);
   try { if (!localStorage.getItem("urfadam_ziyaret")) { localStorage.setItem("urfadam_ziyaret", "1"); say("kisi"); } } catch {}
 
-  const id = Math.random().toString(36).slice(2, 10), bas = Date.now();
+  const bas = Date.now();
   const mobil = matchMedia("(pointer:coarse)").matches ? 1 : 0;
   function durum() {
     const d = { s: Math.round((Date.now() - bas) / 1000), m: mobil, g: document.hidden ? 1 : 0, h: "yukle" };
@@ -27,20 +27,29 @@
     return d;
   }
   const s = document.createElement("script");
-  s.src = "mqtt.min.js"; s.async = true;
+  s.src = "canli-kutuphane.js"; s.async = true;
   s.onload = () => {
-    let n = 0, c;
-    const yolla = x => c && c.connected && c.publish(KONU + id, JSON.stringify(x || durum()));
-    const baglan = () => {
-      let hata = 0;
-      c = mqtt.connect(SUNUCU[n % SUNUCU.length], { reconnectPeriod: 5000, connectTimeout: 8000, will: { topic: KONU + id, payload: '{"x":1}' } });
-      c.on("connect", () => { hata = 0; yolla(); });
-      c.on("error", () => {});
-      c.on("close", () => { if (++hata >= 3) { c.end(true); n++; baglan(); } });
+    const N = NostrTools, sk = N.generateSecretKey(), ortak = N.nip44.getConversationKey(sk, ADMIN), ag = [];
+    let son = "", sonZ = 0;
+    const yolla = x => {
+      const ev = JSON.stringify(["EVENT", N.finalizeEvent({ kind: 21817, created_at: Math.floor(Date.now() / 1000), tags: [["p", ADMIN]], content: N.nip44.encrypt(JSON.stringify(x), ortak) }, sk)]);
+      for (const w of ag) if (w && w.readyState === 1) w.send(ev);
     };
-    baglan();
-    setInterval(yolla, 4000, null);
-    document.addEventListener("visibilitychange", () => yolla());
+    const bak = zorla => {
+      const d = durum(), iz = [d.h, d.g, d.k, d.c, d.t, d.n].join("|"), z = Date.now();
+      if (zorla === true || iz !== son || z - sonZ > 9500) { son = iz; sonZ = z; yolla(d); }
+    };
+    SUNUCU.forEach((u, i) => {
+      let bekle = 3000;
+      const ac = () => {
+        const w = ag[i] = new WebSocket(u);
+        w.onopen = () => { bekle = 3000; bak(true); };
+        w.onclose = () => { setTimeout(ac, bekle); bekle = Math.min(bekle * 2, 120000); };
+      };
+      ac();
+    });
+    setInterval(bak, 3000);
+    document.addEventListener("visibilitychange", () => bak(true));
     addEventListener("pagehide", () => yolla({ x: 1 }));
   };
   document.head.append(s);

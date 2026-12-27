@@ -7,7 +7,7 @@ h2{font-size:19px;margin:32px 0 10px}ul{list-style:none;margin:0;padding:0}li{di
 @media(max-width:560px){li{grid-template-columns:1fr auto}li div{grid-column:1/-1;grid-row:2}}
 </style></head><body><main><h1>Urfa Damlarında</h1><p id="bag" role="status">Bağlanıyor…</p>
 <div class="s"><div class="ana"><b id="oy">0</b><span>Şu an oynuyor</span></div><div><b id="si">0</b><span>Şu an sitede</span></div><div><b id="gun">–</b><span>Bugünkü tıklama</span></div><div><b id="tik">–</b><span>Toplam tıklama</span></div><div><b id="kisi">–</b><span>Farklı cihaz</span></div></div>
-<h2>Şu an ne yapıyorlar?</h2><ul id="l"></ul></main><script src="mqtt.min.js"></script><script>
+<h2>Şu an ne yapıyorlar?</h2><ul id="l"></ul></main><script src="canli-kutuphane.js"></script><script>
 const $=i=>document.getElementById(i),P=new Map,bagli=new Set;
 const KIM={zeliha:"Zeliha",ibrahim:"İbrahim"};
 function is(d){
@@ -23,7 +23,7 @@ function is(d){
 const el=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
 function ciz(){
   const now=Date.now();
-  for(const[k,p]of P)if(now-p.z>(p.d.g?80000:15000))P.delete(k);
+  for(const[k,p]of P)if(now-p.z>(p.d.g?80000:25000))P.delete(k);
   const L=[...P.values()].sort((a,b)=>b.d.s-a.d.s);
   $("si").textContent=L.length;
   $("oy").textContent=L.filter(p=>!p.d.g&&!["yukle","baslik","sec"].includes(p.d.h)).length;
@@ -35,11 +35,24 @@ function ciz(){
     li.append(a,o,el("time",Math.floor(s/60)+" dk "+Math.floor(s%60)+" sn"));return li}):[el("li","Şu an kimse yok.")]));
   $("bag").textContent=bagli.size?"Canlı. Liste birkaç saniyede bir yenilenir.":"Canlı bağlantı yok, yeniden deneniyor…";
 }
-for(const u of["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"]){
-  const c=mqtt.connect(u,{reconnectPeriod:5000});
-  c.on("connect",()=>{bagli.add(u);c.subscribe("urfa-damlarinda-7k3q9x/o/+");ciz()});
-  c.on("close",()=>bagli.delete(u));c.on("error",()=>{});
-  c.on("message",(t,m)=>{try{const d=JSON.parse(m),k=t.slice(-8);if(!d||typeof d!=="object")return;if(d.x)P.delete(k);else if(P.size<1000||P.has(k))P.set(k,{d,z:Date.now()})}catch{}});
+let anahtar=location.hash.slice(1);
+try{if(/^[0-9a-f]{64}$/.test(anahtar)){localStorage.setItem("urfadam_admin",anahtar);history.replaceState(null,"",location.pathname)}else anahtar=localStorage.getItem("urfadam_admin")||""}catch{}
+const acik=/^[0-9a-f]{64}$/.test(anahtar);
+if(!acik)document.querySelector("main").replaceChildren(el("h1","Urfa Damlarında"),el("p","Bu sayfa özel yönetim linkiyle açılır."));
+else{
+  const N=NostrTools,sk=Uint8Array.from(anahtar.match(/../g),h=>parseInt(h,16)),pk=N.getPublicKey(sk);
+  const al=e=>{try{
+    if(!N.verifyEvent(e)||Math.abs(Date.now()/1000-e.created_at)>600)return;
+    const d=JSON.parse(N.nip44.decrypt(e.content,N.nip44.getConversationKey(sk,e.pubkey))),v=P.get(e.pubkey);
+    if(!d||typeof d!=="object"||v&&v.c>e.created_at)return;
+    if(d.x)P.delete(e.pubkey);else if(v||P.size<1000)P.set(e.pubkey,{d,z:Date.now(),c:e.created_at});
+  }catch{}};
+  for(const u of["wss://nos.lol","wss://relay.primal.net"])(function ac(){
+    const w=new WebSocket(u);
+    w.onopen=()=>{bagli.add(u);w.send(JSON.stringify(["REQ","urfa",{kinds:[21817],"#p":[pk]}]));ciz()};
+    w.onmessage=m=>{try{const x=JSON.parse(m.data);if(x[0]==="EVENT")al(x[2])}catch{}};
+    w.onclose=()=>{bagli.delete(u);setTimeout(ac,4000)};
+  })();
 }
 async function say(){
   const g=new Date().toLocaleDateString("sv",{timeZone:"Europe/Istanbul"});
@@ -48,5 +61,5 @@ async function say(){
     if(r.ok)$(i).textContent=(await r.json()).value.toLocaleString("tr");else if(r.status===404)$(i).textContent="0";
   }catch{}
 }
-setInterval(ciz,1000);say();setInterval(say,20000);
+if(acik){ciz();setInterval(ciz,1000);say();setInterval(say,20000)}
 </script></body></html>

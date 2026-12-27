@@ -1,0 +1,52 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Urfa Damlarında – Yönetim</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f121c;color:#f1e5c9;font:16px/1.45 system-ui,sans-serif}main{max-width:960px;margin:auto;padding:28px 18px}
+h1{font:600 30px/1.1 Palatino,Georgia,serif;margin:0}#bag{color:#a9a08c;margin:6px 0 24px}
+.s{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.s div{background:#1b2030;border-radius:8px;padding:16px}.s b{display:block;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}.s span{color:#b9af99;font-size:14px}.s .ana{background:#e09a4f;color:#1c1408}.s .ana span{color:#3a2810}
+h2{font-size:19px;margin:32px 0 10px}ul{list-style:none;margin:0;padding:0}li{display:grid;grid-template-columns:130px 1fr auto;gap:4px 14px;padding:12px 0;border-top:1px solid #2b3145}li small{display:block;color:#b9af99}li time{color:#b9af99;font-variant-numeric:tabular-nums}
+@media(max-width:560px){li{grid-template-columns:1fr auto}li div{grid-column:1/-1;grid-row:2}}
+</style></head><body><main><h1>Urfa Damlarında</h1><p id="bag" role="status">Bağlanıyor…</p>
+<div class="s"><div class="ana"><b id="oy">0</b><span>Şu an oynuyor</span></div><div><b id="si">0</b><span>Şu an sitede</span></div><div><b id="gun">–</b><span>Bugünkü tıklama</span></div><div><b id="tik">–</b><span>Toplam tıklama</span></div><div><b id="kisi">–</b><span>Farklı cihaz</span></div></div>
+<h2>Şu an ne yapıyorlar?</h2><ul id="l"></ul></main><script src="mqtt.min.js"></script><script>
+const $=i=>document.getElementById(i),P=new Map,bagli=new Set;
+const KIM={zeliha:"Zeliha",ibrahim:"İbrahim"};
+function is(d){
+  if(d.g)return"Sekme arka planda";
+  if(d.h==="yukle")return"Oyun yükleniyor";
+  if(d.h==="baslik")return"Ana menüde";
+  if(d.h==="sec")return"Karakter seçiyor";
+  if(d.h!=="oyun")return"Oyunu duraklattı";
+  if(d.c)return"Ara sahne izliyor";
+  if(d.t)return"Tehlikede, muhafızlar peşinde";
+  return d.v>5?"Koşuyor":d.v>.4?"Yürüyor":"Duruyor";
+}
+const el=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
+function ciz(){
+  const now=Date.now();
+  for(const[k,p]of P)if(now-p.z>(p.d.g?80000:15000))P.delete(k);
+  const L=[...P.values()].sort((a,b)=>b.d.s-a.d.s);
+  $("si").textContent=L.length;
+  $("oy").textContent=L.filter(p=>!p.d.g&&!["yukle","baslik","sec"].includes(p.d.h)).length;
+  $("l").replaceChildren(...(L.length?L.slice(0,200).map(({d})=>{
+    const li=el("li",""),a=el("span",KIM[d.k]||"Ziyaretçi"),o=el("div",is(d)),s=+d.s||0;
+    a.append(el("small",d.m?"Telefon/tablet":"Bilgisayar"));
+    const alt=[d.n&&"Görev: "+String(d.n).slice(0,90),Number.isFinite(d.a)&&d.a+" akçe"].filter(Boolean).join(" · ");
+    if(alt)o.append(el("small",alt));
+    li.append(a,o,el("time",Math.floor(s/60)+" dk "+Math.floor(s%60)+" sn"));return li}):[el("li","Şu an kimse yok.")]));
+  $("bag").textContent=bagli.size?"Canlı. Liste birkaç saniyede bir yenilenir.":"Canlı bağlantı yok, yeniden deneniyor…";
+}
+for(const u of["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"]){
+  const c=mqtt.connect(u,{reconnectPeriod:5000});
+  c.on("connect",()=>{bagli.add(u);c.subscribe("urfa-damlarinda-7k3q9x/o/+");ciz()});
+  c.on("close",()=>bagli.delete(u));c.on("error",()=>{});
+  c.on("message",(t,m)=>{try{const d=JSON.parse(m),k=t.slice(-8);if(!d||typeof d!=="object")return;if(d.x)P.delete(k);else if(P.size<1000||P.has(k))P.set(k,{d,z:Date.now()})}catch{}});
+}
+async function say(){
+  const g=new Date().toLocaleDateString("sv",{timeZone:"Europe/Istanbul"});
+  for(const[i,k]of[["tik","tik"],["gun","gun-"+g],["kisi","kisi"]])try{
+    const r=await fetch("https://abacus.jasoncameron.dev/get/urfa-damlarinda/"+k);
+    if(r.ok)$(i).textContent=(await r.json()).value.toLocaleString("tr");else if(r.status===404)$(i).textContent="0";
+  }catch{}
+}
+setInterval(ciz,1000);say();setInterval(say,20000);
+</script></body></html>
